@@ -3,9 +3,9 @@
 A native recompilation of **Plok** (USA), built on
 [snesrecomp](https://github.com/RetroPortingToolKit/snesrecomp).
 
-_Add a short description here._
-
-
+Native Linux and Windows port with **true widescreen** (real extra picture on
+the sides, no stretching), 60 fps, gamepad support, a pixel-art settings menu
+(Insert), a subtle CRT filter and a launcher.
 
 > **You must legally own a copy of the game.** No ROM data is distributed with
 > this project, in the repository or in any release. The recompiled C is
@@ -13,10 +13,9 @@ _Add a short description here._
 
 ## Status
 
-Scaffolded on 2026-11-27 — **not yet a working port.** The layout, build,
-regeneration pipeline, CI, and packaging are wired up; the game does not run
-until the host work in `src/game_rtl.c` is done. See
-[Porting from here](#porting-from-here).
+Version 0.1.0: playable. Widescreen was developed and checked on level 1;
+other levels and bosses are not yet verified (see ROADMAP.md). The Windows build
+has been cross-compiled but never run on real hardware.
 
 ## ROM identity
 
@@ -83,25 +82,10 @@ than mis-executing ten frames in.
 | `scripts/` | `package_release.sh` — player-facing zip |
 | `framework_pins.txt` | Exact framework commits this project was scaffolded against |
 
-## Porting from here
+## Controls and settings
 
-The scaffold stops where the game-specific work starts. In rough order:
-
-1. **Make it boot.** `src/game_rtl.c` holds the frame driver. It starts on
-   the framework's beam-aligned driver (`snesrecomp/runner/src/beam_frame_driver.h`):
-   one frame per PPU field, interrupts taken where the beam latches them,
-   the field rasterized from the raster journal. A title whose main loop it
-   does not fit replaces those calls with its own driver.
-2. **Name things.** Add entries to `recomp/symbols.toml` as you identify
-   routines, then re-run `tools/regen.sh`. Set `emit = true` to promote one
-   into ahead-of-time analysis; leave it false to keep it interpreted.
-   Regen synchronizes the marked blocks in each bank cfg, creating missing
-   configs. Only proven variants become AOT code. See `recomp/README.md`.
-3. **Resolve dispatch misses.** After every run, deal with unresolved
-   indirect targets before anything else — they are the reason a port
-   diverges, and they are cheap to fix early.
-4. **Never synthesise a result** to get past uncovered code, and never edit
-   `src/gen/` by hand. Fix the config or the framework and regenerate.
+Keyboard bindings live in `keybinds.ini`; Insert (or the pad's Guide button) opens the settings menu.
+Settings include aspect ratio, widescreen options (black edges, actors in margins, HUD corners), volume, CRT filter and rebinding.
 
 ## Multiplayer
 

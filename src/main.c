@@ -49,6 +49,10 @@
 #include "snes/ppu.h"
 #include "snes/ws_shadow.h"
 #include "snes/interp_bridge.h"
+#include "desktop/config.h"
+#include "desktop/display_aspect.h"
+#include "plok_menu.h"
+#include "recomp_launcher.h"
 static inline int PW(int a) { return g_ram[a] | (g_ram[a + 1] << 8); }
 /* BG1 map in WRAM: 256 entries per row, rows 0x200 bytes apart, 16x16 tiles. */
 static WsShadowSource PlokBg1Provider(void *ctx, uint32_t tx, uint32_t ty, uint16_t *entry)
@@ -84,6 +88,7 @@ static void PlokCullHook(CpuState *cpu, uint32_t pc)
 }
 static void PlokBeginFrame(unsigned n)
 {
+    PlokMenu_ApplyEdges();
     static int hooked;
     if (!hooked) {
         hooked = 1;
@@ -95,12 +100,8 @@ static void PlokBeginFrame(unsigned n)
         int cam = PW(0x6A), lo = PW(0x58), hi = PW(0x5A);
         int play = PW(0x06) == 0x0692 && hi > lo && cam >= lo && cam <= hi && hi - lo < 0x2000;
         int l = play ? cam - lo : 0, r = play ? hi - cam : 0;
-        if (getenv("PLOK_X")) { l = r = atoi(getenv("PLOK_X")); }
-        if (getenv("PLOK_LOG")) { static int kk; if (!(kk++ % 20) && play) fprintf(stderr, "WS cam=%d lo=%d hi=%d l=%d r=%d eL=%d eR=%d eLR=%d efl=%d h0=%d 6E=%d x0=%d\n", cam, lo, hi, l, r, g_ppu->extraLeftCur, g_ppu->extraRightCur, g_ppu->extraLeftRight, g_ppu->extraFrameLeft, g_ppu->hScroll[0], PW(0x6E), g_ppu->hScroll[0] + 16 * PW(0x6E)); }
-        if (getenv("PLOK_LOG2") && play) { static int mn = 999, mx = -999, kk2, cnt[8]; const uint16_t *o = (const uint16_t *)g_ppu->oam; const uint16_t *hi2 = o + 256;
-            for (int i = 0; i < 128; i++) { int y = o[2*i] >> 8; if (y >= 224 && y < 240) continue; int x = o[2*i] & 255; int h = (hi2[i >> 3] >> ((i & 7) * 2)) & 3; int sz = h >> 1; if (h & 1) x |= 256; if (x >= 384) x -= 512; (void)sz;
-                if (x < mn) mn = x; if (x > mx) mx = x; int b = x < -16 ? 0 : x < 0 ? 1 : x < 240 ? 2 : x < 256 ? 3 : x < 272 ? 4 : 5; cnt[b]++; }
-            if (!(kk2++ % 120)) fprintf(stderr, "OAMX min=%d max=%d bins(<-16,<0,mid,<256,<272,>=272)=%d %d %d %d %d %d\n", mn, mx, cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5]); }
+        if (PlokMenu_BlackEdges()) l = r = 0;   /* BLACK: plain 4:3 picture */
+        int hud = play && PlokMenu_HudCorners() && !PlokMenu_BlackEdges();
         PpuSetWidescreenViewAnchor(g_ppu, true);
         PpuSetExtraSideSpace(g_ppu, l, r, 0);
         if (play) {
@@ -118,9 +119,9 @@ static void PlokBeginFrame(unsigned n)
             PpuSetWidescreenLayerClamp(g_ppu, 0x04);
             /* HUD (BG3): score + health bar pin to the left corner, lives to the right;
              * only those two row bands move, so centred text (stage cards) is untouched. */
-            PpuSetWidescreenHudSplit(g_ppu, 46, 120, 170);
-            PpuSetWidescreenHudBottomBand(g_ppu, getenv("PLOK_B0") ? atoi(getenv("PLOK_B0")) : 196, getenv("PLOK_B1") ? atoi(getenv("PLOK_B1")) : 218);
-            PpuSetWidescreenHudAlwaysVisible(g_ppu, true);
+            PpuSetWidescreenHudSplit(g_ppu, hud ? 46 : 0, 120, 170);
+            PpuSetWidescreenHudBottomBand(g_ppu, hud ? 196 : 0, hud ? 218 : 0);
+            PpuSetWidescreenHudAlwaysVisible(g_ppu, hud != 0);
         } else {
             PpuSetWidescreenHudSplit(g_ppu, 0, 0, 0);
             PpuSetWidescreenHudBottomBand(g_ppu, 0, 0);
@@ -129,30 +130,111 @@ static void PlokBeginFrame(unsigned n)
             PpuSetWidescreenLayerClamp(g_ppu, 0x0F); PpuSetWidescreenLayerMirror(g_ppu, 0x00);
         }
         if (g_ppu->renderBuffer) memset(g_ppu->renderBuffer, 0, (size_t)g_ppu->renderPitch * 224);
-        g_wsL = g_ppu->extraLeftCur; g_wsR = g_ppu->extraRightCur;
+        if (PlokMenu_WideActors() && !PlokMenu_BlackEdges()) { g_wsL = g_ppu->extraLeftCur; g_wsR = g_ppu->extraRightCur; }
+        else g_wsL = g_wsR = -16;   /* original window [-64,255] */
     }
-    if (getenv("PLOK_LOG") && g_ppu) { static int kk; if (!(kk++ % 15)) fprintf(stderr,
-        "PPU mode=%d sc=%02x %02x %02x %02x h=%d %d %d %d v=%d %d %d %d tm=%02x ts=%02x | 7A=%d 7C=%d 426=%d 428=%d\n",
-        g_ppu->bgmode&7, g_ppu->bgXsc[0], g_ppu->bgXsc[1], g_ppu->bgXsc[2], g_ppu->bgXsc[3],
-        g_ppu->hScroll[0], g_ppu->hScroll[1], g_ppu->hScroll[2], g_ppu->hScroll[3],
-        g_ppu->vScroll[0], g_ppu->vScroll[1], g_ppu->vScroll[2], g_ppu->vScroll[3],
-        g_ppu->screenEnabled[0], g_ppu->screenEnabled[1],
-        g_ram[0x7a]|(g_ram[0x7b]<<8), g_ram[0x7c]|(g_ram[0x7d]<<8), g_ram[0x426]|(g_ram[0x427]<<8), g_ram[0x428]|(g_ram[0x429]<<8)); }
-    { FILE *t = fopen("/tmp/claude-0/pl/tp", "r"); if (t) { int v = 0; if (fscanf(t, "%d", &v) == 1) { g_ram[0x426] = v & 255; g_ram[0x427] = v >> 8; } fclose(t); remove("/tmp/claude-0/pl/tp"); } }
-    FILE *f = fopen("/tmp/claude-0/pl/dump", "r");
-    if (f) { char nm[64] = "ram"; if (fgets(nm, sizeof nm, f)) nm[strcspn(nm, "\r\n")] = 0; fclose(f);
-        remove("/tmp/claude-0/pl/dump");
-        char path[160]; snprintf(path, sizeof path, "/tmp/claude-0/pl/%s.bin", nm);
-        FILE *o = fopen(path, "wb"); if (o) { fwrite(g_ram, 1, 0x20000, o); fclose(o); }
-        snprintf(path, sizeof path, "/tmp/claude-0/pl/%s.vram", nm); o = fopen(path, "wb"); if (o) { fwrite(g_ppu->vram, 2, 0x8000, o); fclose(o); }
-        snprintf(path, sizeof path, "/tmp/claude-0/pl/%s.cg", nm); o = fopen(path, "wb"); if (o) { fwrite(g_ppu->cgram, 2, 256, o); fprintf(o, ""); fclose(o); }
-        snprintf(path, sizeof path, "/tmp/claude-0/pl/%s.reg", nm); o = fopen(path, "w"); if (o) { fprintf(o, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", g_ppu->bgmode, g_ppu->bgXsc[0], g_ppu->bgXsc[1], g_ppu->bgXsc[2], g_ppu->bgXsc[3], g_ppu->bgTileAdr, g_ppu->hScroll[0], g_ppu->hScroll[1], g_ppu->hScroll[2], g_ppu->vScroll[0], g_ppu->vScroll[1], g_ppu->vScroll[2], g_ppu->screenEnabled[0], g_ppu->screenEnabled[1], g_ppu->obsel, g_ppu->cgwsel); fclose(o); }
-        snprintf(path, sizeof path, "/tmp/claude-0/pl/%s.oam", nm); o = fopen(path, "wb"); if (o) { fwrite(g_ppu->oam, 2, 0x110, o); fclose(o); } }
 }
 
 static void PlokPrepareFrame(int dw, int dh, int *w, int *h)
 {
-    (void)dw; (void)dh; *h = 224; *w = getenv("PLOK_W") ? atoi(getenv("PLOK_W")) : 256; if (*w > 512) *w = 512;
+    *h = 224; *w = 256;
+    if (PlokMenu_AspectMode() == kPlokAspect_4x3 || dw <= 0 || dh <= 0) return;
+    double a = PlokMenu_FixedAspect();
+    if (a <= 0.0) a = (double)dw / (double)dh;
+    int fw = ((int)(a * 224.0 + 0.5) / 2) * 2;
+    if (fw < 256) fw = 256;
+    /* Sprite X is 9-bit: live margins l+r must stay <= 256, so cap at 512
+     * (anything wider leaves an unreachable, black/garbage sliver). */
+    if (fw > 512) fw = 512;
+    if (fw > kPpuMaxFrameWidth) fw = kPpuMaxFrameWidth;
+    *w = fw;
+}
+static void PlokComputeViewport(int fw, int fh, int dw, int dh, SnesDisplayViewport *vp)
+{
+    double disp = PlokMenu_AspectMode() == kPlokAspect_4x3 ? 4.0 / 3.0 : (double)fw / fh;
+    double sx = dw / (disp * fh), sy = (double)dh / fh, sc = sx < sy ? sx : sy;
+    vp->height = (int)(fh * sc + 0.5);
+    vp->width  = (int)(disp * fh * sc + 0.5);
+    vp->x = (dw - vp->width) / 2;
+    vp->y = (dh - vp->height) / 2;
+}
+static int PlokWindowBaseWidth(int fw) { (void)fw; return PlokMenu_WindowBaseWidth(); }
+static int PlokWindowBaseHeight(void) { return 224; }
+static const char kDefaultIni[] =
+    "[General]\n"
+    "# Automatically save state on quit and reload on start\n"
+    "Autosave = 0\n"
+    "\n"
+    "# Disable the SDL_Delay that happens each frame (slightly better\n"
+    "# perf if your display is set to exactly 60hz)\n"
+    "DisableFrameDelay = 0\n"
+    "\n"
+    "[Graphics]\n"
+    "# Render real extra picture on the sides to fit the window (no stretching)\n"
+    "Widescreen = 1\n"
+    "\n"
+    "# Window size (Auto or WidthxHeight)\n"
+    "WindowSize = Auto\n"
+    "\n"
+    "# Fullscreen mode (0=windowed, 1=desktop fullscreen, 2=fullscreen w/mode change)\n"
+    "Fullscreen = 0\n"
+    "\n"
+    "# Window scale (1=100%, 2=200%, 3=300%, etc.)\n"
+    "WindowScale = 3\n"
+    "\n"
+    "# Use the optimized SNES PPU implementation\n"
+    "NewRenderer = 1\n"
+    "\n"
+    "# Don't keep the aspect ratio\n"
+    "IgnoreAspectRatio = 0\n"
+    "\n"
+    "# Remove the sprite limits per scan line\n"
+    "NoSpriteLimits = 1\n"
+    "\n"
+    "[Sound]\n"
+    "EnableAudio = 1\n"
+    "# 0..100; VolumeUp / VolumeDown move it in 5% steps and show a bar.\n"
+    "Volume = 100\n"
+    "AudioFreq = 32000\n"
+    "AudioChannels = 2\n"
+    "AudioSamples = 512\n"
+    "\n"
+    "[KeyMap]\n"
+    "# This section is for system-level shortcuts (save/load state,\n"
+    "# fullscreen, pause, etc.). The 12 SNES controller buttons live\n"
+    "# in keybinds.ini next to the executable.\n"
+    "Fullscreen = Alt+Return\n"
+    "Reset = Ctrl+r\n"
+    "Pause = Shift+p\n"
+    "PauseDimmed = p\n"
+    "Turbo = Tab\n"
+    "WindowBigger = Ctrl+Up\n"
+    "WindowSmaller = Ctrl+Down\n"
+    "VolumeUp = Keypad +\n"
+    "VolumeDown = Keypad -\n"
+    "DisplayPerf = f\n"
+    "ToggleRenderer = r\n"
+    "SaveStateMenu = F11\n"
+    "Rewind = F12\n"
+    "Load =      F1,     F2,     F3,     F4,     F5,     F6,     F7,     F8,     F9,     F10\n"
+    "Save = Shift+F1,Shift+F2,Shift+F3,Shift+F4,Shift+F5,Shift+F6,Shift+F7,Shift+F8,Shift+F9,Shift+F10\n"
+    "\n"
+    "[GamepadMap]\n"
+    "# Enable each player's gamepad slot. SDL_GameController-compatible\n"
+    "# controllers (Xbox, PlayStation, Switch Pro, etc.) auto-detect\n"
+    "# when plugged in. Set to false to force keyboard-only.\n"
+    "EnableGamepad1 = true\n"
+    "EnableGamepad2 = true\n"
+    "\n"
+    "# Default Xbox-layout mapping. Order matches kKeys_Controls:\n"
+    "#   Up, Down, Left, Right, Select, Start, A, B, X, Y, L, R\n"
+    "# Edit + restart to rebind. Shoulder = L1/Lb (top), trigger = L2.\n"
+    "Controls =   DpadUp, DpadDown, DpadLeft, DpadRight, Back, Start, B, A, Y, X, Lb, Rb\n"
+    "ControlsP2 = DpadUp, DpadDown, DpadLeft, DpadRight, Back, Start, B, A, Y, X, Lb, Rb\n";
+
+static void PlokConfigureLauncher(RecompLauncherCGameInfo *gi)
+{
+    gi->window_icon_path = "assets/img/icon.png";
 }
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Plok",
@@ -168,6 +250,17 @@ static const SnesDesktopHostGame kGameHost = {
     .begin_sim_frame     = PlokBeginFrame,
     .widescreen_supported = 1, .native_widescreen = 1,
     .prepare_frame = PlokPrepareFrame,
+    .shader_supported = 1,
+    .window_base_width = PlokWindowBaseWidth,
+    .window_base_height = PlokWindowBaseHeight,
+    .compute_viewport = PlokComputeViewport,
+    .default_config_ini = kDefaultIni,
+    .configure_launcher = PlokConfigureLauncher,
+    .menu_hotkey = SDLK_INSERT,
+    .menu_open = PlokMenu_Open,
+    .menu_is_open = PlokMenu_IsOpen,
+    .menu_event = PlokMenu_Event,
+    .menu_panel = PlokMenu_Panel,
     /* Battery-backed SRAM shows the launcher's SAVES panel. Leave NULL for a
      * title without one. The path is exe-relative. */
     .sram_path           = "saves/save.srm",

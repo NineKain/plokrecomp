@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0 (2026-11-28)
+
+First release. Native Linux and Windows recompilation of Plok (USA).
+
+- **True widescreen, no stretching.** The PPU renders real extra columns on each side (up to a 512 px frame, i.e. 21:9). Terrain in the margins is read from the game's own level map, so hills, ground and slopes continue seamlessly; the sea/sky backdrop is mirrored; the view anchor slides at level edges so the margin is always real level.
+- **Actors in the margins.** Enemies, pickups and objects are drawn in the widened area (the sprite builder's cull window follows the live margin) instead of popping at the 4:3 edge.
+- **HUD pinned to the frame corners:** score and health bar bottom/top left, lives on the right, snail icon centred.
+- Title, cutscenes, world map and pause keep the authentic centred 4:3 picture with black sides.
+- 60 fps, gamepad, Insert-key pixel-art settings menu (video, aspect Auto/4:3/16:9/16:10/21:9, widescreen options, volume, key and pad rebinding), CRT filter with adjustable submenu, pause on focus loss, launcher with original artwork.
+- Framework patch: widescreen HUD split for 16x16-tile layers plus a bottom-band API (`patches/snesrecomp-big-tile-hud-split.patch`).
+
+Known gaps are listed in ROADMAP.md (only the first level was checked in depth).

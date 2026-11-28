@@ -39,10 +39,29 @@ include(${SNESRECOMP_ROOT}/runner/runner.cmake)
 add_executable(PlokSNESRecomp
     ${SNESRECOMP_RUNNER_SOURCES}
     src/main.c
+    src/plok_menu.c
     src/host_contract.c
     src/game_rtl.c
     src/gen_stubs.c
 )
+
+# Application icon: embedded in the exe on Windows, and staged beside it for
+# the launcher window (GameInfo.window_icon_path).
+if(WIN32)
+    target_sources(PlokSNESRecomp PRIVATE launcher_assets/icon/app.rc)
+endif()
+add_custom_command(TARGET PlokSNESRecomp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:PlokSNESRecomp>/assets/img
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_SOURCE_DIR}/launcher_assets/icon/plok.png
+            $<TARGET_FILE_DIR:PlokSNESRecomp>/assets/img/icon.png)
+
+# CRT shader presets (original work), staged beside the exe where the OpenGL
+# presenter and the launcher's shader list look for them (assets/shaders).
+add_custom_command(TARGET PlokSNESRecomp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/launcher_assets/shaders
+            $<TARGET_FILE_DIR:PlokSNESRecomp>/assets/shaders)
 
 # ROM identity. rom_identity.txt is the one place the digests live: the build
 # turns it into snesrecomp_rom_identity.h (SNESRECOMP_ROM_EXPECTED_SHA256 and
