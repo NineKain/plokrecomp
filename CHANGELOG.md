@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (2026-11-28)
+
+- **Boss/arena rooms are widescreen too.** Rooms with a locked camera, and levels whose terrain map can't be matched, use the room's own tiles: the floor continues sideways, the HUD (including boss bars) sits in the corners, and actors appear in the margins. Only the floor is extended, so room walls and decorations are not stretched.
+- Fixed: a level whose map could not be matched could show a black strip beside a 4:3 picture instead of a centred one.
+
 ## 0.2.0 (2026-11-28)
 
 - **Widescreen now works in every level checked** (about 20 level ids tried, including the monochrome set and the town/rock levels), not just level 1. Each level keeps its terrain map in RAM with its own row width and offset; the port now detects these by matching the map against what BG1 shows, so the margins always show the real level.

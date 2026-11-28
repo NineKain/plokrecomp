@@ -64,6 +64,26 @@ static inline int PW(int a) { return g_ram[a] | (g_ram[a + 1] << 8); }
  * relative to $7E:5400, updated every frame from $70. */
 typedef struct { int w, dc, dr, base; } PlokMap;
 static PlokMap g_map = { 256, 0, -18, 0 };
+/* Fixed boss/arena rooms have no WRAM map: extend only the floor (rows whose
+ * leftmost and rightmost visible tiles are both solid) by repeating the edge
+ * tile sideways; everything else in the margin stays sky. */
+static int g_arena;
+static WsShadowSource PlokArenaProvider(void *ctx, uint32_t tx, uint32_t ty, uint16_t *entry)
+{
+    (void)ctx;
+    int row = ((int)ty - 64) & 31;
+    int cl = (g_ppu->hScroll[0] >> 4) & 31, cr = (cl + 15) & 31;
+    int left = (int)(tx) < (g_ppu->hScroll[0] >> 4) + 64;
+    uint16_t a = g_ppu->vram[(0x5400 + row * 32 + cl) & 0x7FFF], b = g_ppu->vram[(0x5400 + row * 32 + cr) & 0x7FFF];
+    /* floor = the unbroken run of solid rows at the bottom of the visible area */
+    int rt = (g_ppu->vScroll[0] >> 4) & 31, d = (row - rt) & 31, solid = (a && b) && d <= 14;
+    for (int k = 14; solid && k > d; k--) {
+        int rr = (rt + k) & 31;
+        if (!g_ppu->vram[(0x5400 + rr * 32 + cl) & 0x7FFF] || !g_ppu->vram[(0x5400 + rr * 32 + cr) & 0x7FFF]) solid = 0;
+    }
+    *entry = solid ? (left ? a : b) : 0;
+    return kWsShadowExact;
+}
 static WsShadowSource PlokBg1Provider(void *ctx, uint32_t tx, uint32_t ty, uint16_t *entry)
 {
     (void)ctx;
@@ -193,7 +213,10 @@ static void PlokBeginFrame(unsigned n)
     (void)n;
     if (g_ppu) {
         int cam = PW(0x6A), lo = PW(0x58), hi = PW(0x5A);
-        int play = PW(0x06) == 0x0692 && hi > lo && cam >= lo && cam <= hi && hi - lo < 0x2000;
+        int gameplay = PW(0x06) == 0x0692;
+        int normal = gameplay && hi > lo && cam >= lo && cam <= hi && hi - lo < 0x2000;
+        int arena = gameplay && !normal;   /* camera locked outside its scroll range: a fixed room */
+        int play = gameplay;
         /* Terrain margins need the WRAM map to describe the BG1 ring. Verify it
          * (level 1 does; others may not) and fall back to the authentic 4:3
          * picture where it does not, instead of showing garbage. */
@@ -204,8 +227,13 @@ static void PlokBeginFrame(unsigned n)
             if (pct >= 60) { good++; bad = 0; } else if (pct >= 0) { bad++; good = 0; }
             if (good >= 8) st = 1; else if (bad >= 20) st = 2;
         }
-        if (st != 1) play = 0;
-        int l = play ? cam - lo : 0, r = play ? hi - cam : 0;
+        /* Fixed rooms (and scrolling levels whose map can't be matched) have no usable WRAM
+         * map: use the ring's own content, extending only the floor (PlokArenaProvider). */
+        int ringonly = arena || (normal && st == 2);
+        if (ringonly) { play = 1; arena = 1; }
+        else if (st != 1) play = 0;
+        int l = play && normal ? cam - lo : 0, r = play && normal ? hi - cam : 0;
+        if (play && !normal) l = r = 128;
         if (PlokMenu_BlackEdges()) l = r = 0;   /* BLACK: plain 4:3 picture */
         int hud = play && PlokMenu_HudCorners() && !PlokMenu_BlackEdges();
         PpuSetWidescreenViewAnchor(g_ppu, true);
@@ -215,11 +243,19 @@ static void PlokBeginFrame(unsigned n)
             int x0 = h0 + 16 * PW(0x6E);   /* ring col c holds world col c + $6E */
             int y0 = v0 + 1024;
             if (y0 < 0) y0 = 0;
+            if (arena) {
+                WsShadowSetWorld(0, (uint32_t)(h0 + 1024), (uint32_t)y0);
+                WsShadowSetScroll(0, (uint32_t)h0, (uint32_t)v0);
+                WsShadowSetWorldProvider(0, PlokArenaProvider, NULL, false);
+                WsShadowSetBlankTile(0, 0);
+                WsShadowFrame(g_ppu);
+            } else {
             WsShadowSetWorld(0, (uint32_t)x0, (uint32_t)y0);
             WsShadowSetScroll(0, (uint32_t)h0, (uint32_t)v0);
             WsShadowSetWorldProvider(0, PlokBg1Provider, NULL, false);
             WsShadowSetBlankTile(0, 0);
             WsShadowFrame(g_ppu);
+            }
             PpuSetWidescreenLayerMirror(g_ppu, 0x02);
             PpuSetWidescreenLayerClamp(g_ppu, 0x04);
             /* HUD (BG3): score + health bar pin to the left corner, lives to the right;

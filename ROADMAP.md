@@ -4,7 +4,7 @@
 
 ## Next
 
-- Boss/arena rooms (camera outside the scroll range, e.g. level ids 7 and 18) are 4:3. Widescreen there needs the room's bounds.
+- Arena margins show only an extended floor and sky; decorations on the ring's far side (spikes, flowers) can appear in the margins.
 - BG2 backdrop is mirrored; levels where it scrolls could use the real extended content instead.
 - Widescreen pause screen, title cards and map.
 
