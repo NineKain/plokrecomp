@@ -55,14 +55,109 @@
 #include "recomp_launcher.h"
 static inline int PW(int a) { return g_ram[a] | (g_ram[a + 1] << 8); }
 /* BG1 map in WRAM: 256 entries per row, rows 0x200 bytes apart, 16x16 tiles. */
+/* The level map lives in WRAM at $7E:5400 as a linear array of 16x16 BG
+ * entries. Its row stride (level width in tiles, $8A in the levels checked) and
+ * the ring->map offsets differ per level and over time, so they are
+ * calibrated against what the BG1 ring actually shows (see PlokMapLock). */
+/* w: row stride; dc/dr: map col/row of ring (0,0) relative to $6E / $70 (constant
+ * within a level while the camera scrolls); base: word index of world tile (col 0,row 0)
+ * relative to $7E:5400, updated every frame from $70. */
+typedef struct { int w, dc, dr, base; } PlokMap;
+static PlokMap g_map = { 256, 0, -18, 0 };
 static WsShadowSource PlokBg1Provider(void *ctx, uint32_t tx, uint32_t ty, uint16_t *entry)
 {
     (void)ctx;
-    /* world Y is published +512 px (32 rows) so rows above the map stay positive */
-    if (tx >= 256 || ty < 32 || ty - 32 >= 63) return kWsShadowMiss;
-    uint32_t a = 0x5400 + (ty - 32) * 0x200 + tx * 2;
+    /* world Y is published +1024 px (64 rows) so rows above the map stay positive */
+    if (ty >= 64 + 2048 || tx >= (uint32_t)g_map.w) return kWsShadowMiss;
+    int64_t a = 0x5400 + (((int64_t)ty - 64) * g_map.w + (int64_t)tx + g_map.base) * 2;
+    if (a < 0 || a + 1 >= 0x20000) return kWsShadowMiss;
     *entry = (uint16_t)(g_ram[a] | (g_ram[a + 1] << 8));
     return kWsShadowExact;
+}
+/* Score a candidate mapping against the ring: ok/total over non-empty ring cells. */
+static int PlokScore(int w, int c0, int r0, int *ok_out, int *tot_out)
+{
+    int tot = 0, ok = 0;
+    for (int y = 0; y < 32; y++) {
+        int mr = y + r0;
+        for (int x = 0; x < 32; x++) {
+            uint16_t e = g_ppu->vram[(0x5400 + y * 32 + x) & 0x7FFF];
+            int mc = x + c0;
+            if (!e || mc >= w) continue;
+            int a = 0x5400 + (mr * w + mc) * 2;
+            if (a < 0 || a + 1 >= 0x20000) continue;
+            tot++;
+            if (PW(a) == e) ok++;
+        }
+    }
+    *ok_out = ok; *tot_out = tot;
+    return tot < 8 ? -1 : ok * 100 / tot;
+}
+/* Infer the map row stride (in entries) from the ring itself: a run of five
+ * non-empty entries in ring row y and the run directly below it in row y+1 must
+ * sit exactly one stride apart in the WRAM map. Votes over a few such pairs. */
+static int PlokFindStride(void)
+{
+    static uint8_t votes[1025];
+    memset(votes, 0, sizeof votes);
+    int pairs = 0;
+    for (int y = 0; y < 31 && pairs < 6; y++)
+        for (int x = 0; x + 5 <= 32 && pairs < 6; x += 5) {
+            uint16_t a[5], b[5];
+            int okk = 1;
+            for (int i = 0; i < 5; i++) {
+                a[i] = g_ppu->vram[(0x5400 + y * 32 + x + i) & 0x7FFF];
+                b[i] = g_ppu->vram[(0x5400 + (y + 1) * 32 + x + i) & 0x7FFF];
+                if (!a[i] || !b[i]) okk = 0;
+            }
+            if (!okk) continue;
+            pairs++;
+            int la[48], na = 0, lb[48], nb = 0;
+            for (int w = 0; w < 0x10000 - 5 && (na < 48 || nb < 48); w++) {
+                if (na < 48 && PW(w * 2) == a[0] && PW(w * 2 + 2) == a[1] && PW(w * 2 + 4) == a[2] &&
+                    PW(w * 2 + 6) == a[3] && PW(w * 2 + 8) == a[4]) la[na++] = w;
+                if (nb < 48 && PW(w * 2) == b[0] && PW(w * 2 + 2) == b[1] && PW(w * 2 + 4) == b[2] &&
+                    PW(w * 2 + 6) == b[3] && PW(w * 2 + 8) == b[4]) lb[nb++] = w;
+            }
+            for (int i = 0; i < na; i++)
+                for (int j = 0; j < nb; j++) {
+                    int d = lb[j] - la[i];
+                    if (d >= 32 && d <= 1024 && votes[d] < 250) votes[d]++;
+                }
+        }
+    int best = 0, bv = 1;
+    for (int d = 32; d <= 1024; d++) if (votes[d] > bv) { bv = votes[d]; best = d; }
+    return best;
+}
+/* Returns match percent of the locked mapping (-1: not enough ring content yet). */
+static int PlokMapLock(void)
+{
+    if (!g_ppu) return -1;
+    int ok, tot, pct = PlokScore(g_map.w, PW(0x6E) + g_map.dc, (int16_t)PW(0x70) + g_map.dr, &ok, &tot);
+    static int refine;
+    g_map.base = ((int16_t)PW(0x70) + g_map.dr) * g_map.w + g_map.dc;
+    if (pct >= 95 || (pct >= 60 && refine++ % 30)) return pct;
+    static int sw, scd;
+    if (scd-- <= 0) { sw = PlokFindStride(); scd = 10; }
+    int ws[4] = { sw, PW(0x8A), 256, 320 }, nw = 0, tried[4];
+    int bestscore = -1000000, bw = 0, bc = 0, br = 0, bpct = -1;
+    for (int i = 0; i < 4; i++) {
+        int w = ws[i], dup = 0;
+        if (w < 32 || w > 1024) continue;
+        for (int j = 0; j < nw; j++) if (tried[j] == w) dup = 1;
+        if (dup) continue;
+        tried[nw++] = w;
+        for (int c0 = 0; c0 < w; c0++)
+            for (int r0 = (int16_t)PW(0x70) - 40; r0 <= (int16_t)PW(0x70) + 2; r0++) {
+                int p = PlokScore(w, c0, r0, &ok, &tot);
+                if (p < 0) continue;
+                int sc = ok - (tot - ok);
+                if (sc > bestscore) { bestscore = sc; bw = w; bc = c0 - PW(0x6E); br = r0 - (int16_t)PW(0x70); bpct = p; }
+            }
+    }
+    if (bpct >= 0 && bpct > pct) { g_map.w = bw; g_map.dc = bc; g_map.dr = br; pct = bpct; }
+    g_map.base = ((int16_t)PW(0x70) + g_map.dr) * g_map.w + g_map.dc;   /* world col j = ring col + $6E */
+    return pct;
 }
 static int g_wsL, g_wsR;
 /* Actor cull window: the sprite builder ($00:A33x flipped / $00:A3B9 normal)
@@ -86,25 +181,6 @@ static void PlokCullHook(CpuState *cpu, uint32_t pc)
         return;
     }
 }
-/* Does the WRAM map describe what the BG1 ring shows? Level 1 streams the ring
- * from $7E:5400 with column = ring col + $6E and row = ring row + ($70-18);
- * other levels may not, and then the margin terrain would be garbage. Returns
- * matching percent of the non-empty ring cells that map to a valid map cell. */
-static int PlokMapMatchPct(void)
-{
-    if (!g_ppu) return 0;
-    int tot = 0, ok = 0, c0 = PW(0x6E), r0 = (int)(int16_t)PW(0x70) - 18;
-    for (int y = 0; y < 32; y++)
-        for (int x = 0; x < 32; x++) {
-            uint16_t e = g_ppu->vram[(0x5400 + y * 32 + x) & 0x7FFF];
-            if (!e) continue;
-            int mr = y + r0, mc = x + c0;
-            if (mr < 0 || mr >= 63 || mc < 0 || mc >= 256) continue;
-            tot++;
-            if (PW(0x5400 + mr * 0x200 + mc * 2) == e) ok++;
-        }
-    return tot < 8 ? -1 : ok * 100 / tot;
-}
 static void PlokBeginFrame(unsigned n)
 {
     PlokMenu_ApplyEdges();
@@ -124,8 +200,8 @@ static void PlokBeginFrame(unsigned n)
         static int st, good, bad;   /* st: 0 unknown, 1 map ok, 2 map unusable */
         if (!play) { st = 0; good = bad = 0; }
         else {
-            int pct = PlokMapMatchPct();
-            if (pct >= 90) { good++; bad = 0; } else if (pct >= 0) { bad++; good = 0; }
+            int pct = PlokMapLock();
+            if (pct >= 60) { good++; bad = 0; } else if (pct >= 0) { bad++; good = 0; }
             if (good >= 8) st = 1; else if (bad >= 20) st = 2;
         }
         if (st != 1) play = 0;
@@ -136,9 +212,8 @@ static void PlokBeginFrame(unsigned n)
         PpuSetExtraSideSpace(g_ppu, l, r, 0);
         if (play) {
             int h0 = g_ppu->hScroll[0], v0 = g_ppu->vScroll[0];
-            int x0 = h0 + 16 * PW(0x6E);
-            /* VRAM ring row r holds map row r + ($70 - 18); ring column c holds map column c + $6E. */
-            int y0 = v0 + 16 * ((int)(int16_t)PW(0x70) - 18) + 512;
+            int x0 = h0 + 16 * PW(0x6E);   /* ring col c holds world col c + $6E */
+            int y0 = v0 + 1024;
             if (y0 < 0) y0 = 0;
             WsShadowSetWorld(0, (uint32_t)x0, (uint32_t)y0);
             WsShadowSetScroll(0, (uint32_t)h0, (uint32_t)v0);

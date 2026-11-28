@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 (2026-11-28)
+
+- **Widescreen now works in every level checked** (about 20 level ids tried, including the monochrome set and the town/rock levels), not just level 1. Each level keeps its terrain map in RAM with its own row width and offset; the port now detects these by matching the map against what BG1 shows, so the margins always show the real level.
+- Pause, title cards, boss/arena rooms (camera locked outside the scrolling range) and any screen whose map can't be matched keep the authentic centred 4:3 picture.
+- Known: the sea/sky backdrop (BG2) is mirrored in the margins, so distant scenery such as islands can appear duplicated.
+
 ## 0.1.1 (2026-11-28)
 
 - Widescreen terrain is now verified against the game every frame. Level 1 (and any level whose WRAM map matches what BG1 shows) is widescreen as before. Levels that stream their terrain from elsewhere (checked: three other levels) previously showed wrong tiles in the margins; they now fall back to the authentic centred 4:3 picture with black sides instead of garbage.
