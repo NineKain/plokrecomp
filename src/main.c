@@ -86,6 +86,25 @@ static void PlokCullHook(CpuState *cpu, uint32_t pc)
         return;
     }
 }
+/* Does the WRAM map describe what the BG1 ring shows? Level 1 streams the ring
+ * from $7E:5400 with column = ring col + $6E and row = ring row + ($70-18);
+ * other levels may not, and then the margin terrain would be garbage. Returns
+ * matching percent of the non-empty ring cells that map to a valid map cell. */
+static int PlokMapMatchPct(void)
+{
+    if (!g_ppu) return 0;
+    int tot = 0, ok = 0, c0 = PW(0x6E), r0 = (int)(int16_t)PW(0x70) - 18;
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 32; x++) {
+            uint16_t e = g_ppu->vram[(0x5400 + y * 32 + x) & 0x7FFF];
+            if (!e) continue;
+            int mr = y + r0, mc = x + c0;
+            if (mr < 0 || mr >= 63 || mc < 0 || mc >= 256) continue;
+            tot++;
+            if (PW(0x5400 + mr * 0x200 + mc * 2) == e) ok++;
+        }
+    return tot < 8 ? -1 : ok * 100 / tot;
+}
 static void PlokBeginFrame(unsigned n)
 {
     PlokMenu_ApplyEdges();
@@ -99,6 +118,17 @@ static void PlokBeginFrame(unsigned n)
     if (g_ppu) {
         int cam = PW(0x6A), lo = PW(0x58), hi = PW(0x5A);
         int play = PW(0x06) == 0x0692 && hi > lo && cam >= lo && cam <= hi && hi - lo < 0x2000;
+        /* Terrain margins need the WRAM map to describe the BG1 ring. Verify it
+         * (level 1 does; others may not) and fall back to the authentic 4:3
+         * picture where it does not, instead of showing garbage. */
+        static int st, good, bad;   /* st: 0 unknown, 1 map ok, 2 map unusable */
+        if (!play) { st = 0; good = bad = 0; }
+        else {
+            int pct = PlokMapMatchPct();
+            if (pct >= 90) { good++; bad = 0; } else if (pct >= 0) { bad++; good = 0; }
+            if (good >= 8) st = 1; else if (bad >= 20) st = 2;
+        }
+        if (st != 1) play = 0;
         int l = play ? cam - lo : 0, r = play ? hi - cam : 0;
         if (PlokMenu_BlackEdges()) l = r = 0;   /* BLACK: plain 4:3 picture */
         int hud = play && PlokMenu_HudCorners() && !PlokMenu_BlackEdges();

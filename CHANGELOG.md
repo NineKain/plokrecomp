@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 (2026-11-28)
+
+- Widescreen terrain is now verified against the game every frame. Level 1 (and any level whose WRAM map matches what BG1 shows) is widescreen as before. Levels that stream their terrain from elsewhere (checked: three other levels) previously showed wrong tiles in the margins; they now fall back to the authentic centred 4:3 picture with black sides instead of garbage.
+- Known limit: so far only the first level is widescreen. The other levels build their terrain from compressed ROM data that is not kept in RAM, so the margins need a different source (see ROADMAP.md).
+
 ## 0.1.0 (2026-11-28)
 
 First release. Native Linux and Windows recompilation of Plok (USA).
