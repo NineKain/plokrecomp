@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (2026-11-29)
+
+- New launcher box art, brand tile and app icon: an original seaside scene (scallop shell, pinwheel flowers, rolling hills). No game sprites or characters.
+
 ## 0.4.0 (2026-11-29)
 
 - **Actors no longer pop in or out inside the widescreen picture.** The game activates and deactivates level objects ($02:880D / $02:8834) in a window only ~32 px wider than the 4:3 screen. That window is now widened by the live left/right margins, so enemies and items appear outside the frame edge. Note the game has only 8 level-object slots, so on very wide screens a late object may wait for a free slot.
