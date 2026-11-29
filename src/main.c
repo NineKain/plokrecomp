@@ -221,11 +221,19 @@ static void PlokBeginFrame(unsigned n)
          * (level 1 does; others may not) and fall back to the authentic 4:3
          * picture where it does not, instead of showing garbage. */
         static int st, good, bad;   /* st: 0 unknown, 1 map ok, 2 map unusable */
-        if (!play) { st = 0; good = bad = 0; }
+        /* A death/respawn or fade drops the gameplay marker for a moment; the level (and its map)
+         * is unchanged, so keep the lock instead of showing 4:3 again while it re-acquires. */
+        static int nplay, lastlvl = -1;
+        if (!play) {
+            int lv = PW(0x848);
+            if (++nplay > 150 || lv != lastlvl) { st = 0; good = bad = 0; }
+        } else { nplay = 0; lastlvl = PW(0x848); }
+        if (!play) { /* keep st */ }
         else {
             int pct = PlokMapLock();
             if (pct >= 60) { good++; bad = 0; } else if (pct >= 0) { bad++; good = 0; }
-            if (good >= 8) st = 1; else if (bad >= 20) st = 2;
+            if (st == 1 && bad >= 3) { st = 0; good = 0; }   /* map changed under us: drop to 4:3 until re-matched */
+            else if (good >= 8) st = 1; else if (st != 1 && bad >= 20) st = 2;
         }
         /* Fixed rooms (and scrolling levels whose map can't be matched) have no usable WRAM
          * map: use the ring's own content, extending only the floor (PlokArenaProvider). */

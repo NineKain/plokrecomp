@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 (2026-11-29)
+
+- Fixed: after a death or respawn the picture dropped to 4:3 for several frames while the level map was re-matched. The match is now kept while the level is unchanged, and dropped quickly (3 frames) if the map really changes.
+- Checked: Plok stays centred while walking at 16:9, 21:9 and the 512 px cap (wider windows are pillarboxed); the story/map screens correctly stay 4:3.
+
 ## 0.3.1 (2026-11-29)
 
 - **Plok is now kept at the horizontal centre of the widescreen frame.** The game's own camera leaves him about 40% across the 4:3 screen, so a symmetric margin split put him right of centre. The left/right margins are now divided to follow him, within what the level can show on each side (near level edges he moves off-centre rather than showing black).
