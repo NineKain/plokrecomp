@@ -214,7 +214,7 @@ static void PlokBeginFrame(unsigned n)
     if (g_ppu) {
         int cam = PW(0x6A), lo = PW(0x58), hi = PW(0x5A);
         int gameplay = PW(0x06) == 0x0692;
-        int normal = gameplay && hi > lo && cam >= lo && cam <= hi && hi - lo < 0x2000;
+        int normal = gameplay && hi > lo && cam >= lo - 8 && cam <= hi + 8 && hi - lo < 0x2000;
         int arena = gameplay && !normal;   /* camera locked outside its scroll range: a fixed room */
         int play = gameplay;
         /* Terrain margins need the WRAM map to describe the BG1 ring. Verify it
@@ -233,7 +233,24 @@ static void PlokBeginFrame(unsigned n)
         if (ringonly) { play = 1; arena = 1; }
         else if (st != 1) play = 0;
         int l = play && normal ? cam - lo : 0, r = play && normal ? hi - cam : 0;
+        if (l < 0) l = 0;
+        if (r < 0) r = 0;
         if (play && !normal) l = r = 128;
+        if (play && !PlokMenu_BlackEdges()) {
+            /* Keep Plok at the horizontal centre of the frame. The game's own camera leaves him
+             * at native x ~96-122 of 256, so a symmetric split would centre the screen, not him.
+             * Total margin is fixed by the frame width (span); bias how it divides. */
+            int span = 2 * g_ppu->extraLeftRight;
+            int plx = PW(0x426) - (g_ppu->hScroll[0] + 16 * PW(0x6E)) + 31;   /* +31: $426 is ~31px left of his body centre */
+            int d = 128 + span / 2 - plx;
+            if (d < 0) d = 0;
+            if (d > span) d = span;
+            int al = l, ar = r;   /* margins the level can supply on each side */
+            int nl = d < al ? d : al;
+            int nr = span - nl;
+            if (nr > ar) { nr = ar; nl = span - nr; if (nl > al) nl = al; }
+            l = nl; r = nr;
+        }
         if (PlokMenu_BlackEdges()) l = r = 0;   /* BLACK: plain 4:3 picture */
         int hud = play && PlokMenu_HudCorners() && !PlokMenu_BlackEdges();
         PpuSetWidescreenViewAnchor(g_ppu, true);

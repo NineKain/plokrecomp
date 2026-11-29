@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 (2026-11-29)
+
+- **Plok is now kept at the horizontal centre of the widescreen frame.** The game's own camera leaves him about 40% across the 4:3 screen, so a symmetric margin split put him right of centre. The left/right margins are now divided to follow him, within what the level can show on each side (near level edges he moves off-centre rather than showing black).
+
 ## 0.3.0 (2026-11-28)
 
 - **Boss/arena rooms are widescreen too.** Rooms with a locked camera, and levels whose terrain map can't be matched, use the room's own tiles: the floor continues sideways, the HUD (including boss bars) sits in the corners, and actors appear in the margins. Only the floor is extended, so room walls and decorations are not stretched.
