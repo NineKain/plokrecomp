@@ -257,6 +257,9 @@ static void PlokBeginFrame(unsigned n)
             int nl = d < al ? d : al;
             int nr = span - nl;
             if (nr > ar) { nr = ar; nl = span - nr; if (nl > al) nl = al; }
+            /* 256 on one side makes the BG mirror read column -1 (stale pixel -> 1px red line). */
+            if (nl > 255) nl = 255;
+            if (nr > 255) nr = 255;
             l = nl; r = nr;
         }
         if (PlokMenu_BlackEdges()) l = r = 0;   /* BLACK: plain 4:3 picture */

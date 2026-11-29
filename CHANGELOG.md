@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3 (2026-11-29)
+
+- Fixed: a one-pixel-wide red line down the right edge when the level showed its full 256 px margin on one side (the mirrored backdrop read a stale column). Each side is now capped at 255 px.
+- Checked at the level's left and right limits: the picture fills the frame with no black, and Plok moves off-centre instead.
+
 ## 0.3.2 (2026-11-29)
 
 - Fixed: after a death or respawn the picture dropped to 4:3 for several frames while the level map was re-matched. The match is now kept while the level is unchanged, and dropped quickly (3 frames) if the map really changes.
