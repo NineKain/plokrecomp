@@ -201,6 +201,23 @@ static void PlokCullHook(CpuState *cpu, uint32_t pc)
         return;
     }
 }
+/* Level-object activation. $02:880D (spawn) and $02:8834 (despawn) test an object against a
+ * window around the camera that is only slightly wider than the 4:3 picture, so in widescreen
+ * actors popped in/out in view. Same windows, widened by the live margins; the vertical test is
+ * unchanged. Hooked after the REP #$30, redirected to the routine's RTS with carry = "outside". */
+static void PlokActivateHook(CpuState *cpu, uint32_t pc)
+{
+    int despawn = (pc == 0x028834);
+    int l = g_wsL > 0 ? g_wsL : 0, r = g_wsR > 0 ? g_wsR : 0;
+    int x = (int16_t)PW(0x38) - (int16_t)PW(0x6A);     /* object x relative to camera */
+    /* original window is cam+0x80 +/- (0xC0 | 0xE0): x in [cam-63, cam+320] / [cam-95, cam+352] */
+    int lo = despawn ? -0x5F : -0x3F, hi = despawn ? 0x160 : 0x140;
+    int inx = x >= lo - l && x <= hi + r;
+    int dy = (int)(uint16_t)(PW(0x6C) + 0x80 - PW(0x3A) + (despawn ? 0xE0 : 0xC0));
+    int iny = dy < (despawn ? 0x1C0 : 0x180);
+    cpu->_flag_C = !(inx && iny);
+    interp_bridge_pre_opcode_redirect(despawn ? 0x028856 : 0x028831);
+}
 static void PlokBeginFrame(unsigned n)
 {
     PlokMenu_ApplyEdges();
@@ -209,11 +226,13 @@ static void PlokBeginFrame(unsigned n)
         hooked = 1;
         for (unsigned i = 0; i < sizeof kCull / sizeof kCull[0]; i++)
             interp_bridge_add_pre_opcode_hook(kCull[i].pc, PlokCullHook);
+        interp_bridge_add_pre_opcode_hook(0x02880F, PlokActivateHook);
+        interp_bridge_add_pre_opcode_hook(0x028834, PlokActivateHook);
     }
     (void)n;
     if (g_ppu) {
         int cam = PW(0x6A), lo = PW(0x58), hi = PW(0x5A);
-        int gameplay = PW(0x06) == 0x0692;
+        int gameplay = PW(0x06) == 0x0692 || (PW(0x06) & 0xFEFF) == 0xe0aa;   /* e0aa/e1aa = pause screen over the live level */
         int normal = gameplay && hi > lo && cam >= lo - 8 && cam <= hi + 8 && hi - lo < 0x2000;
         int arena = gameplay && !normal;   /* camera locked outside its scroll range: a fixed room */
         int play = gameplay;
@@ -250,7 +269,7 @@ static void PlokBeginFrame(unsigned n)
              * Total margin is fixed by the frame width (span); bias how it divides. */
             int span = 2 * g_ppu->extraLeftRight;
             int plx = PW(0x426) - (g_ppu->hScroll[0] + 16 * PW(0x6E)) + 31;   /* +31: $426 is ~31px left of his body centre */
-            int d = 128 + span / 2 - plx;
+            int d = PW(0x06) == 0x0692 ? 128 + span / 2 - plx : span / 2;   /* paused: centre the screen (the PAUSED text is BG3, native-placed) */
             if (d < 0) d = 0;
             if (d > span) d = span;
             int al = l, ar = r;   /* margins the level can supply on each side */
@@ -289,7 +308,7 @@ static void PlokBeginFrame(unsigned n)
             /* HUD (BG3): score + health bar pin to the left corner, lives to the right;
              * only those two row bands move, so centred text (stage cards) is untouched. */
             PpuSetWidescreenHudSplit(g_ppu, hud ? 46 : 0, 120, 170);
-            PpuSetWidescreenHudBottomBand(g_ppu, hud ? 196 : 0, hud ? 218 : 0);
+            PpuSetWidescreenHudBottomBand(g_ppu, hud ? (PW(0x06) == 0x0692 ? 196 : 201) : 0, hud ? 218 : 0);
             PpuSetWidescreenHudAlwaysVisible(g_ppu, hud != 0);
         } else {
             PpuSetWidescreenHudSplit(g_ppu, 0, 0, 0);
