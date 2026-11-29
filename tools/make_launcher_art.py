@@ -1,94 +1,98 @@
 #!/usr/bin/env python3
-"""Generates the launcher box art / icons: original artwork only (a seaside scene with a
-big scallop shell, pinwheel flowers and rolling hills). No game sprites, characters, logos or
-screenshots."""
-import math, glob, random
+"""Launcher box art / icons, drawn as low-res pixel art and scaled up with nearest-neighbour so it
+sits with the game's SNES look. Original artwork only: seaside, scallop shell, flowers, hills.
+No game sprites, characters, logos or screenshots."""
+import math, glob
 from PIL import Image, ImageDraw, ImageFont
 fp = glob.glob('recomp-ui/assets/common/fonts/GunmanPixel.ttf')[0]
-OUT = (40, 20, 60)
+OUT = (38, 22, 70)
+BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+SKY = [(62, 96, 224), (88, 128, 236), (122, 160, 244), (170, 196, 248), (226, 226, 250), (255, 236, 196)]
+SEA = [(40, 66, 170), (48, 82, 192), (60, 104, 214), (84, 132, 232)]
 
-def lerp(a, b, t): return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+def put(px, W, H, x, y, c):
+    if 0 <= x < W and 0 <= y < H: px[x, y] = c
 
-def petals(d, cx, cy, r, col, ss):
-    for k in range(4):
-        a = k * math.pi / 2 + .4
-        px, py = cx + math.cos(a) * r * .55, cy + math.sin(a) * r * .55
-        d.ellipse([px - r * .5, py - r * .5, px + r * .5, py + r * .5], fill=col, outline=OUT, width=max(1, int(ss * 1.2)))
-    d.ellipse([cx - r * .22, cy - r * .22, cx + r * .22, cy + r * .22], fill=(255, 230, 80), outline=OUT, width=max(1, int(ss)))
+def shape(px, W, H, mask, colour_fn):
+    """Fill mask pixels via colour_fn(x,y) and outline its border."""
+    for (x, y) in mask:
+        put(px, W, H, x, y, colour_fn(x, y))
+    for (x, y) in mask:
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if (nx, ny) not in mask and 0 <= nx < W and 0 <= ny < H: put(px, W, H, x, y, OUT); break
 
-def shell(d, cx, cy, R, ss):
-    w = max(2, int(ss * 2.4))
-    # fan body
-    body = [(cx - R * 1.05, cy + R * .55), (cx - R * .85, cy - R * .2)]
-    pts = [(cx, cy + R * .95)]
-    for i in range(0, 181, 6):
-        a = math.radians(180 + i)
-        pts.append((cx + math.cos(a) * R * 1.05, cy + R * .55 + math.sin(a) * R * 1.35))
-    d.polygon(pts, fill=(250, 150, 60), outline=OUT, width=w)
-    # ribs
-    for i in range(-4, 5):
-        a = math.radians(270 + i * 19)
-        ex, ey = cx + math.cos(a) * R * 1.0, cy + R * .55 + math.sin(a) * R * 1.3
-        d.line([(cx, cy + R * .95), (ex, ey)], fill=(200, 70, 40), width=max(1, int(ss * 1.6)))
-    # glossy highlight
-    d.ellipse([cx - R * .62, cy - R * .62, cx - R * .18, cy - R * .3], fill=(255, 225, 170))
-    # hinge base
-    d.rounded_rectangle([cx - R * .38, cy + R * .78, cx + R * .38, cy + R * 1.12], radius=int(R * .12), fill=(230, 110, 60), outline=OUT, width=w)
+def disc(cx, cy, r):
+    return {(x, y) for x in range(int(cx - r - 1), int(cx + r + 2)) for y in range(int(cy - r - 1), int(cy + r + 2)) if (x - cx) ** 2 + (y - cy) ** 2 <= r * r}
 
-def art(W, H, ss=1.0, detail=True, seed=3):
-    S = 4
-    w, h = W * S, H * S
-    im = Image.new("RGB", (w, h))
-    px = im.load()
-    for y in range(h):
-        t = y / h
-        c = lerp((70, 120, 235), (255, 240, 200), min(1, t / .62)) if t < .62 else lerp((90, 130, 235), (40, 60, 160), (t - .62) / .38)
-        for x in range(w): px[x, y] = c
-    d = ImageDraw.Draw(im)
-    random.seed(seed)
-    o = max(2, int(ss * S * 1.6))
-    # sun
-    d.ellipse([w * .07, h * .22 if H > W else h * .12, w * .07 + w * .2, (h * .22 if H > W else h * .12) + w * .2], fill=(255, 235, 130), outline=OUT, width=o)
+def art(W, H, sunpos, detail=True):
+    im = Image.new("RGB", (W, H)); px = im.load()
+    hor = int(H * .56)
+    for y in range(H):
+        for x in range(W):
+            if y < hor:
+                t = y / hor * (len(SKY) - 1); i = int(t); f = t - i
+                c = SKY[min(i + 1, len(SKY) - 1)] if f * 16 > BAYER[y % 4][x % 4] else SKY[i]
+            else:
+                k = (y - hor) // max(2, (H - hor) // 8); c = SEA[min(len(SEA) - 1, k // 2)]
+                if (y - hor) % 4 == 2 and (x + (y - hor) * 3) % 7 < 2: c = (190, 220, 255)
+            px[x, y] = c
+    # sun with glow
+    sx, sy = sunpos; r = max(5, W // 8)
+    shape(px, W, H, disc(sx, sy, r), lambda x, y: (255, 246, 160) if (x - sx) + (y - sy) < -r * .4 else (255, 214, 90))
     # clouds
     if detail:
-        for cx, cy, sc in ((.62, .16, 1.0), (.3, .34, .7), (.85, .3, .6)):
-            for dx, dy, r in ((-.07, 0, .05), (0, -.02, .07), (.07, 0, .05), (.02, .01, .06)):
-                rr = r * w * sc
-                d.ellipse([w * cx + dx * w * sc - rr, h * cy + dy * w * sc - rr * .7, w * cx + dx * w * sc + rr, h * cy + dy * w * sc + rr * .7], fill=(255, 255, 255))
-    # sea
-    sea_y = h * .6
-    d.rectangle([0, sea_y, w, h], fill=(60, 100, 215))
-    for i in range(9):
-        yy = sea_y + (h - sea_y) * i / 9
-        d.rectangle([0, yy, w, yy + (h - sea_y) / 18], fill=(70 + i * 3, 115 + i * 3, 225))
+        for cx, cy, s in ((W * .62, H * .13, 1.0), (W * .86, H * .3, .7), (W * .3, H * .36, .65)):
+            m = disc(cx, cy, 4 * s) | disc(cx + 5 * s, cy + 1, 3.2 * s) | disc(cx - 5 * s, cy + 1.5, 2.8 * s) | disc(cx + 1 * s, cy - 2.5 * s, 3.4 * s)
+            for (x, y) in m: put(px, W, H, x, y, (255, 255, 255) if y < cy + 1 else (214, 226, 252))
     # far island
-    d.ellipse([w * .52, sea_y - h * .05, w * .98, sea_y + h * .06], fill=(80, 150, 120), outline=OUT, width=o)
-    d.ellipse([w * .6, sea_y - h * .09, w * .8, sea_y + h * .03], fill=(110, 175, 130))
-    # foreground hill with drippy underside
-    hy = h * .74
-    d.ellipse([-w * .25, hy, w * .85, h * 1.35], fill=(70, 200, 70), outline=OUT, width=o)
-    d.ellipse([w * .35, hy + h * .07, w * 1.35, h * 1.4], fill=(45, 160, 60), outline=OUT, width=o)
-    d.ellipse([-w * .25, hy + h * .1, w * .85, h * 1.35], fill=(70, 200, 70))
-    d.ellipse([-w * .12, hy + h * .035, w * .72, hy + h * .16], fill=(130, 235, 90))
-    # shell hero
-    shell(d, w * .5, h * .76 - w * .27 * 1.12, w * .27, ss * S)
+    ix, iy, ir = W * .76, hor + 1, W * .2
+    m = {(x, y) for (x, y) in disc(ix, iy + ir * .5, ir) if y <= iy + 1}
+    shape(px, W, H, m, lambda x, y: (96, 178, 120) if y < iy - ir * .2 else (60, 140, 100))
+    # hills
+    def ground(base, amp, phase, dark, mid, lite):
+        def top(x): return base + amp * math.sin(x / W * 2 * math.pi + phase)
+        m = {(x, y) for x in range(W) for y in range(int(top(x)), H)}
+        shape(px, W, H, m, lambda x, y: lite if y < top(x) + 2 else (mid if y < top(x) + H * .07 else dark))
+    ground(H * .83, H * .035, 0.6, (34, 140, 62), (50, 176, 70), (150, 240, 96))
+    # scallop shell
+    R = int(W * .36); cx = int(W * .5); by = int(H * .86)
+    fan = {(x, y) for x in range(cx - R, cx + R + 1) for y in range(by - int(R * 1.3), by + 1)
+           if (x - cx) ** 2 + ((y - by) * .8) ** 2 <= R * R and y < by}
+    def shade(x, y):
+        a = math.atan2(by - y, x - cx); rib = int((a / math.pi) * 9)
+        d = math.hypot(x - cx, y - by) / R
+        base = [(255, 168, 70), (246, 128, 56)][rib % 2]
+        if d > .86: base = (255, 204, 120) if rib % 2 == 0 else (255, 178, 90)
+        if d < .22: base = (214, 90, 50)
+        if (x - cx) + (by - y) < -R * .55: base = tuple(int(c * .82) for c in base)
+        return base
+    shape(px, W, H, fan, shade)
+    hinge = {(x, y) for x in range(cx - R // 4, cx + R // 4 + 1) for y in range(by - 1, by + max(3, R // 4))}
+    shape(px, W, H, hinge, lambda x, y: (226, 98, 58))
+    for k in range(3): put(px, W, H, cx - R // 2 + k, by - int(R * .62) - k, (255, 240, 200))
+    # flowers
+    def flower(fx, fy, r, col):
+        m = set()
+        for k in range(4):
+            a = k * math.pi / 2 + .5
+            m |= disc(fx + math.cos(a) * r, fy + math.sin(a) * r, r * .72)
+        shape(px, W, H, m, lambda x, y: col)
+        shape(px, W, H, disc(fx, fy, r * .45), lambda x, y: (255, 226, 70))
     if detail:
-        petals(d, w * .17, h * .66, w * .075, (255, 90, 120), ss * S)
-        petals(d, w * .84, h * .62, w * .06, (90, 170, 255), ss * S)
-        petals(d, w * .76, h * .82, w * .07, (255, 140, 60), ss * S)
-        for sx, sy in ((.2, .5), (.82, .45), (.1, .3)):
-            d.ellipse([w * sx - w * .03, h * sy - w * .035, w * sx + w * .03, h * sy + w * .035], fill=(255, 205, 60), outline=OUT, width=max(1, o // 2))
-    return im.resize((W, H), Image.LANCZOS)
+        flower(W * .13, H * .78, W * .08, (255, 96, 128))
+        flower(W * .88, H * .74, W * .07, (110, 190, 255))
+        for gx, gy in ((.1, .62), (.9, .5), (.5, .3)):
+            shape(px, W, H, disc(W * gx, H * gy, W * .035), lambda x, y: (255, 206, 60) if x < W * gx else (230, 150, 30))
+    return im
 
-box = art(270, 375, 1.0)
-d = ImageDraw.Draw(box)
+def up(im, k): return im.resize((im.width * k, im.height * k), Image.NEAREST)
+
+box = up(art(90, 125, (20, 34)), 3); d = ImageDraw.Draw(box)
 f = ImageFont.truetype(fp, 44); f2 = ImageFont.truetype(fp, 18)
-d.text((137, 54), "PLOK", font=f, fill=(20, 20, 60), anchor="mm")
-d.text((135, 52), "PLOK", font=f, fill=(255, 240, 200), anchor="mm")
-d.text((135, 349), "RECOMP", font=f2, fill=(20, 20, 60), anchor="mm")
-d.text((134, 348), "RECOMP", font=f2, fill=(255, 255, 255), anchor="mm")
+d.text((137, 56), "PLOK", font=f, fill=OUT, anchor="mm"); d.text((135, 52), "PLOK", font=f, fill=(255, 244, 210), anchor="mm")
+d.text((136, 351), "RECOMP", font=f2, fill=OUT, anchor="mm"); d.text((134, 349), "RECOMP", font=f2, fill=(255, 255, 255), anchor="mm")
 box.save('launcher_assets/img/boxart.tga')
-art(96, 96, .4, detail=False).save('launcher_assets/img/brand_game.tga')
-ic = art(256, 256, 1.0)
-ic.save('launcher_assets/icon/plok.png')
+up(art(48, 48, (10, 11), detail=False), 2).save('launcher_assets/img/brand_game.tga')
+ic = up(art(64, 64, (13, 14)), 4); ic.save('launcher_assets/icon/plok.png')
 ic.save('launcher_assets/icon/plok.ico', sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256)])

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 (2026-11-29)
+
+- Launcher art and icon redrawn as SNES-style pixel art (dithered sky, sea, scallop shell, flowers, hills), still fully original.
+
 ## 0.4.1 (2026-11-29)
 
 - New launcher box art, brand tile and app icon: an original seaside scene (scallop shell, pinwheel flowers, rolling hills). No game sprites or characters.
