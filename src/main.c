@@ -192,7 +192,7 @@ static void PlokCullHook(CpuState *cpu, uint32_t pc)
 {
     if (!g_inGame) return;
     for (unsigned i = 0; i < sizeof kCull / sizeof kCull[0]; i++) {
-        if (kCull[i].pc != pc) continue;
+        if (kCull[i].pc != (pc & 0x7FFFFF)) continue;
         int x = (int16_t)cpu->A;
         uint32_t t;
         if ((uint16_t)x < 0x100) t = kCull[i].on;
@@ -210,7 +210,7 @@ static void PlokCullHook(CpuState *cpu, uint32_t pc)
 static void PlokActivateHook(CpuState *cpu, uint32_t pc)
 {
     if (!g_inGame) return;   /* world map / story / title screens: leave the original code alone */
-    int despawn = (pc == 0x028834);
+    int despawn = ((pc & 0x7FFFFF) == 0x028834);
     int l = g_wsL > 0 ? g_wsL : 0, r = g_wsR > 0 ? g_wsR : 0;
     int x = (int16_t)PW(0x38) - (int16_t)PW(0x6A);     /* object x relative to camera */
     /* original window is cam+0x80 +/- (0xC0 | 0xE0): x in [cam-63, cam+320] / [cam-95, cam+352] */

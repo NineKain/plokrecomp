@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4 (2026-12-01)
+
+- **Fixed: enemies and other actors were only drawn inside the original 4:3 area, so they "came out of nowhere" at its edge.** The hooks that widen the sprite cull and the actor spawn/despawn windows compared the CPU address without masking the LoROM $80 mirror bit, so they never matched and the original 4:3 windows stayed in force. In testing, 0% of enemies in the right margin had a sprite before; after, 100% do. The despawn window was also being treated as the spawn window.
+
 ## 0.4.3 (2026-12-01)
 
 - The widened actor-spawn and sprite-cull windows now apply only during gameplay/pause. On the world map, story and title screens the original game code runs untouched. (Reported: garbled world map; not yet reproduced, so this is a precaution, not a confirmed fix.)
