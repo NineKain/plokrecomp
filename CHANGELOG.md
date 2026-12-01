@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0 (2026-12-01)
+
+First stable release. Native Windows/Linux recomp of Plok (SNES, USA) with true widescreen: extended terrain and backdrop, actors drawn and spawned across the whole wide view, player kept centred, HUD floating in the corners, 4:3 for map/story/boss-arena screens, widescreen pause, black non-widescreen areas, original launcher art, subtle CRT filter, save states and rewind.
+Known limits: Windows build untested on real hardware; BG2 backdrop is mirrored in the margins; at extreme widths a few enemies can pop in near the edge (the game has only 8 enemy slots).
+
 ## 0.4.4 (2026-12-01)
 
 - **Fixed: enemies and other actors were only drawn inside the original 4:3 area, so they "came out of nowhere" at its edge.** The hooks that widen the sprite cull and the actor spawn/despawn windows compared the CPU address without masking the LoROM $80 mirror bit, so they never matched and the original 4:3 windows stayed in force. In testing, 0% of enemies in the right margin had a sprite before; after, 100% do. The despawn window was also being treated as the spawn window.
