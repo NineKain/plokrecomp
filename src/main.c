@@ -180,6 +180,7 @@ static int PlokMapLock(void)
     return pct;
 }
 static int g_wsL, g_wsR;
+static int g_inGame;   /* gameplay marker seen this frame: the widened windows apply only then */
 /* Actor cull window: the sprite builder ($00:A33x flipped / $00:A3B9 normal)
  * emits an actor only when its screen X is in [-64,255]. Widen to live margins. */
 typedef struct { uint32_t pc, on, x9, cull; } PlokCullSite;
@@ -189,6 +190,7 @@ static const PlokCullSite kCull[] = {
 };
 static void PlokCullHook(CpuState *cpu, uint32_t pc)
 {
+    if (!g_inGame) return;
     for (unsigned i = 0; i < sizeof kCull / sizeof kCull[0]; i++) {
         if (kCull[i].pc != pc) continue;
         int x = (int16_t)cpu->A;
@@ -207,6 +209,7 @@ static void PlokCullHook(CpuState *cpu, uint32_t pc)
  * unchanged. Hooked after the REP #$30, redirected to the routine's RTS with carry = "outside". */
 static void PlokActivateHook(CpuState *cpu, uint32_t pc)
 {
+    if (!g_inGame) return;   /* world map / story / title screens: leave the original code alone */
     int despawn = (pc == 0x028834);
     int l = g_wsL > 0 ? g_wsL : 0, r = g_wsR > 0 ? g_wsR : 0;
     int x = (int16_t)PW(0x38) - (int16_t)PW(0x6A);     /* object x relative to camera */
@@ -232,7 +235,8 @@ static void PlokBeginFrame(unsigned n)
     (void)n;
     if (g_ppu) {
         int cam = PW(0x6A), lo = PW(0x58), hi = PW(0x5A);
-        int gameplay = PW(0x06) == 0x0692 || (PW(0x06) & 0xFEFF) == 0xe0aa;   /* e0aa/e1aa = pause screen over the live level */
+        int gameplay = PW(0x06) == 0x0692 || (PW(0x06) & 0xFEFF) == 0xe0aa;
+        g_inGame = gameplay;   /* e0aa/e1aa = pause screen over the live level */
         int normal = gameplay && hi > lo && cam >= lo - 8 && cam <= hi + 8 && hi - lo < 0x2000;
         int arena = gameplay && !normal;   /* camera locked outside its scroll range: a fixed room */
         int play = gameplay;

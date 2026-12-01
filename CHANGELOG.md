@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3 (2026-12-01)
+
+- The widened actor-spawn and sprite-cull windows now apply only during gameplay/pause. On the world map, story and title screens the original game code runs untouched. (Reported: garbled world map; not yet reproduced, so this is a precaution, not a confirmed fix.)
+
 ## 0.4.2 (2026-11-29)
 
 - Launcher art and icon redrawn as SNES-style pixel art (dithered sky, sea, scallop shell, flowers, hills), still fully original.
