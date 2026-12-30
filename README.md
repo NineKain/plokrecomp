@@ -13,18 +13,32 @@ the sides, no stretching), 60 fps, gamepad support, a pixel-art settings menu
 
 ## Status
 
-Version 0.1.0: playable. Widescreen was developed and checked on level 1;
-other levels and bosses are not yet verified (see ROADMAP.md). The Windows build
-has been cross-compiled but never run on real hardware.
+Version 1.0.0 (see `CHANGELOG.md`).
+
+**Widescreen.** Real extra picture on both sides: extended terrain and backdrop,
+enemies and other actors drawn and spawned across the whole wide view, the hero
+kept centred, the HUD floating in the corners, and a widescreen pause screen.
+The world map, story and title screens and boss-arena screens stay at the
+original 4:3 with black bars, so nothing is stretched or cut.
+
+**Also in the build.** 60 fps, gamepad support, a pixel-art settings menu
+(Insert), a subtle adjustable CRT filter, save states and rewind, and a
+launcher with original artwork.
+
+**Known limits.** The Windows build is cross-compiled and has never been run on
+real hardware. The BG2 backdrop is mirrored in the margins. At extreme widths a
+few enemies can pop in near the edge, because the game has only 8 enemy slots.
+Every level was checked at its start and several while walking, but none was
+played through to the end: screen shake, end-of-level and boss transitions are
+unverified (see `ROADMAP.md`). A save state from just before a glitch is the
+most useful report.
 
 ## ROM identity
 
 | | |
 |---|---|
-| File | `1bcf1830-Plok.sfc` |
-| Publisher | — |
-| Developer | — |
-| Year | — |
+| Game | Plok (SNES, USA) |
+| File name | any; the ROM is identified by its checksum (the launcher also finds `1bcf1830-Plok.sfc` automatically) |
 | Mapping | lorom |
 | Region | USA (North America) |
 | Coprocessor | none |
@@ -79,7 +93,7 @@ than mis-executing ten frames in.
 | `src/gen/` | Generated C. Never committed — regenerate locally |
 | `snesrecomp/` | Framework submodule (owns `lib/recomp-net`, `lib/retcomm-rbengine`) |
 | `tools/` | `regen.sh` — the ROM → C pipeline |
-| `scripts/` | `package_release.sh` — player-facing zip |
+| `scripts/` | `make_dist.sh`, `package_release.sh` — player-facing Linux tarball and Windows zip |
 | `framework_pins.txt` | Exact framework commits this project was scaffolded against |
 
 ## Controls and settings
@@ -93,7 +107,7 @@ Single player.
 
 ## License
 
-This project's own source is under the license in `LICENSE`. The framework
+This project's own source is under the PolyForm Noncommercial License 1.0.0 (`LICENSE`). The framework
 carries its own terms — see `snesrecomp/LICENSE` and
 `snesrecomp/THIRD_PARTY_ATTRIBUTION.md`. Neither covers the game data, which
 is not distributed here.
